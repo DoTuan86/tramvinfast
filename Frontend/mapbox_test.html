@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EV Map Pro - Full Features</title>
+
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.js"></script>
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.css" rel="stylesheet" />
+
+    <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.min.js"></script>
+    <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.css" type="text/css">
+
+    <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-directions/v4.1.1/mapbox-gl-directions.js"></script>
+    <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-directions/v4.1.1/mapbox-gl-directions.css" type="text/css">
+
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+
+        /* Layout chính: Flexbox chia cột */
+        .container { display: flex; height: 100vh; width: 100vw; }
+
+        /* Sidebar bên trái (30% chiều rộng) */
+        .sidebar {
+            width: 30%;
+            height: 100%;
+            overflow-y: auto; /* Cho phép cuộn dọc */
+            background: #fff;
+            border-right: 1px solid #ddd;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.1);
+            z-index: 1;
+        }
+
+        /* Bản đồ bên phải (70% chiều rộng) */
+        #map { width: 70%; height: 100%; position: relative; }
+
+        /* Style cho từng mục trong Sidebar */
+        .listing-item {
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .listing-item:hover { background-color: #f0f8ff; }
+        .listing-item h3 { margin: 0 0 5px; color: #0078A8; font-size: 16px; }
+        .listing-item p { margin: 0; font-size: 13px; color: #666; }
+
+        /* Style cho Popup */
+        .mapboxgl-popup-content { padding: 15px; border-radius: 8px; }
+        .btn-direct {
+            display: block;
+            width: 100%;
+            margin-top: 10px;
+            padding: 8px;
+            background-color: #0078A8;
+            color: white;
+            text-align: center;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .btn-direct:hover { background-color: #005f85; }
+
+        /* Responsive cho Mobile: Ẩn sidebar hoặc xếp chồng */
+        @media (max-width: 768px) {
+            .container { flex-direction: column-reverse; }
+            .sidebar { width: 100%; height: 30%; }
+            #map { width: 100%; height: 70%; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="sidebar" id="sidebar">
+        <div style="padding: 20px; background: #f8f9fa; border-bottom: 1px solid #ddd;">
+            <h2 style="margin:0;">Danh sách trạm</h2>
+            <small>Kết quả từ API Django</small>
+        </div>
+        <div id="listings">
+            </div>
+    </div>
+
+    <div id="map"></div>
+</div>
+
+<script>
+    // --- CẤU HÌNH ---
+    // 🔴 QUAN TRỌNG: Thay Token của bạn vào đây
+    mapboxgl.accessToken = 'pk.eyJ1IjoibGFyZ293aWNrIiwiYSI6ImNtaTY0aGdwejA2bGwyaXBzbWdpZ3E4cXIifQ.5rYwDTpNOdV4RKYT9mHzTw';
+
+    const API_URL = 'http://127.0.0.1:8000/api/stations/';
+
+    // 1. Khởi tạo bản đồ
+    const map = new mapboxgl.Map({
+        container: 'map',
+        style: 'mapbox://styles/mapbox/streets-v12',
+        center: [105.8542, 21.0285],
+        zoom: 12
+    });
+
+    // 2. Thêm Thanh Tìm Kiếm (Geocoder)
+    const geocoder = new MapboxGeocoder({
+        accessToken: mapboxgl.accessToken,
+        mapboxgl: mapboxgl,
+        placeholder: 'Tìm kiếm địa điểm...',
+        marker: false // Không tự tạo marker khi tìm kiếm
+    });
+    map.addControl(geocoder, 'top-right');
+
+    // 3. Thêm Công cụ Chỉ đường (Directions)
+    const directions = new MapboxDirections({
+        accessToken: mapboxgl.accessToken,
+        unit: 'metric', // Đơn vị mét/km
+        profile: 'mapbox/driving', // Chế độ lái xe
+        controls: { inputs: true, instructions: true }, // Hiển thị ô nhập và hướng dẫn
+        language: 'vi' // Tiếng Việt
+    });
+    // Đặt ở góc trên trái
+    map.addControl(directions, 'top-left');
+
+    // 4. Thêm nút định vị người dùng
+    map.addControl(new mapboxgl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: true
+    }), 'bottom-right');
+
+    // 5. Logic tải dữ liệu và tạo Sidebar
+    async function loadStations() {
+        try {
+            const response = await fetch(API_URL);
+            const stations = await response.json();
+
+            const listings = document.getElementById('listings');
+
+            stations.forEach((station, index) => {
+                // A. Tạo Marker trên bản đồ
+                const el = document.createElement('div');
+                // (Bạn có thể thêm class CSS để custom icon marker ở đây nếu muốn)
+
+                const marker = new mapboxgl.Marker({ color: station.status === 'Available' ? '#00bb00' : '#ff9900' })
+                    .setLngLat([parseFloat(station.lng), parseFloat(station.lat)])
+                    .setPopup(new mapboxgl.Popup({ offset: 25 }) // Gắn popup
+                    .setHTML(`
+                        <h3>${station.name}</h3>
+                        <p>${station.address}</p>
+                        <p>Trạng thái: <b>${station.status}</b></p>
+                        <button class="btn-direct" onclick="getRoute(${station.lng}, ${station.lat})">
+                            🚗 Chỉ đường tới đây
+                        </button>
+                    `))
+                    .addTo(map);
+
+                // B. Tạo mục trong Sidebar
+                const item = document.createElement('div');
+                item.className = 'listing-item';
+                item.id = `listing-${index}`;
+                item.innerHTML = `
+                    <h3>${station.name}</h3>
+                    <p>${station.address}</p>
+                    <p><small>${station.ports} cổng sạc • ${station.status}</small></p>
+                `;
+
+                // Sự kiện: Click vào sidebar -> Map bay tới trạm và mở popup
+                item.addEventListener('click', () => {
+                    // Bay tới
+                    map.flyTo({
+                        center: [parseFloat(station.lng), parseFloat(station.lat)],
+                        zoom: 15,
+                        essential: true
+                    });
+                    // Mở popup (giả lập click vào marker)
+                    marker.togglePopup();
+                });
+
+                listings.appendChild(item);
+            });
+
+        } catch (error) {
+            console.error('Error:', error);
+        }
+    }
+
+    // 6. Hàm xử lý khi bấm nút "Chỉ đường tới đây"
+    window.getRoute = function(lng, lat) {
+        // Sử dụng plugin Directions để đặt điểm đến
+        directions.setDestination([lng, lat]);
+
+        // Cố gắng lấy vị trí hiện tại làm điểm xuất phát
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition((position) => {
+                const userLng = position.coords.longitude;
+                const userLat = position.coords.latitude;
+                directions.setOrigin([userLng, userLat]);
+            }, () => {
+                alert("Vui lòng cho phép truy cập vị trí hoặc nhập điểm xuất phát thủ công.");
+            });
+        }
+    };
+
+    map.on('load', loadStations);
+
+</script>
+
+</body>
+</html>
