@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bản đồ Trạm sạc VinFast</title>
+
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.css" rel="stylesheet" />
+    <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.css" type="text/css">
+    <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-directions/v4.1.1/mapbox-gl-directions.css" type="text/css">
+    
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.js"></script>
+    <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.min.js"></script>
+    <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-directions/v4.1.1/mapbox-gl-directions.js"></script>
+    
+    <script src="https://rawcdn.githack.com/nextapps-de/spotlight/0.7.8/dist/spotlight.bundle.js"></script>
+
+    <style>
+        body { margin: 0; padding: 0; font-family: sans-serif; }
+        .container { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+        .sidebar { width: 350px; flex-shrink: 0; height: 100%; overflow-y: auto; background: #fff; border-right: 1px solid #ddd; z-index: 2; }
+        #map { flex-grow: 1; height: 100%; }
+        
+        /* CSS cho Sidebar */
+        .listing-item { padding: 15px; border-bottom: 1px solid #eee; display: flex; gap: 10px; cursor: pointer; transition: background 0.2s; }
+        .listing-item:hover { background-color: #f0f8ff; }
+        .thumb-box { width: 90px; height: 90px; flex-shrink: 0; position: relative; background: #eee; border-radius: 6px; overflow: hidden; cursor: pointer; }
+        .thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity 0.2s; }
+        .thumb-box:hover .thumb-img { opacity: 0.9; }
+        .multi-tag { position: absolute; bottom: 0; right: 0; background: rgba(0,0,0,0.6); color: #fff; font-size: 11px; padding: 2px 6px; font-weight: bold; pointer-events: none; }
+        
+        /* CSS cho Popup */
+        .mapboxgl-popup-content { padding: 0; border-radius: 8px; overflow: hidden; max-width: 300px !important; box-shadow: 0 3px 15px rgba(0,0,0,0.2); }
+        .popup-header-img { position: relative; cursor: pointer; }
+        .popup-img { width: 100%; height: 160px; object-fit: cover; display: block; }
+        .popup-info { padding: 12px; }
+        .popup-info h3 { margin: 0 0 5px; color: #333; font-size: 16px; }
+        .popup-info p { margin: 0 0 8px; color: #666; font-size: 13px; line-height: 1.4; }
+        
+        .btn-direct { width: 100%; margin-top: 5px; padding: 10px; background: #0078A8; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; text-transform: uppercase; font-size: 12px; }
+        .btn-direct:hover { background: #005f85; }
+        
+        @media (max-width: 768px) { 
+            .container { flex-direction: column-reverse; } 
+            .sidebar { width: 100%; height: 40%; } 
+            #map { width: 100%; height: 60%; } 
+            .mapbox-directions-instructions { display: none; } 
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="sidebar" id="listings">
+        <div style="padding: 20px; text-align: center; color: #999;">Đang tải dữ liệu...</div>
+    </div>
+    <div id="map"></div>
+</div>
+
+<script>
+    // --- 1. CẤU HÌNH ---
+    mapboxgl.accessToken = 'pk.eyJ1IjoibGFyZ293aWNrIiwiYSI6ImNtaTY0aGdwejA2bGwyaXBzbWdpZ3E4cXIifQ.5rYwDTpNOdV4RKYT9mHzTw';
+    const API_URL = '/api/stations/';
+
+    // Biến lưu trữ gallery dạng Object {src: '...', title: '...'}
+    window.stationGalleries = {};
+
+    // Hàm showGallery sửa lại để gọi Spotlight chuẩn xác hơn
+    window.showGallery = function(index) {
+        const gallery = window.stationGalleries[index];
+        if (gallery && gallery.length > 0) {
+            console.log("Opening Gallery Index " + index, gallery); // Kiểm tra log nếu lỗi
+            Spotlight.show(gallery, {
+                theme: "white",
+                autofit: true
+            });
+        } else {
+            alert("Không có ảnh để hiển thị.");
+        }
+    };
+
+    const map = new mapboxgl.Map({
+        container: 'map',
+        style: 'mapbox://styles/mapbox/streets-v12',
+        center: [105.8542, 21.0285],
+        zoom: 12
+    });
+
+    map.addControl(new MapboxGeocoder({ accessToken: mapboxgl.accessToken, mapboxgl: mapboxgl, marker: false }), 'top-right');
+    const directions = new MapboxDirections({ accessToken: mapboxgl.accessToken, unit: 'metric', profile: 'mapbox/driving', controls: { inputs: true, instructions: false } });
+    map.addControl(directions, 'top-left');
+    map.addControl(new mapboxgl.GeolocateControl({ trackUserLocation: true }), 'bottom-right');
+
+    function getRoute(lng, lat) {
+        directions.setDestination([lng, lat]);
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(p => directions.setOrigin([p.coords.longitude, p.coords.latitude]));
+        }
+    }
+
+    // Hàm xử lý URL: Sửa lại để đảm bảo không bị lỗi undefined
+    function forceImageUrl(rawPath, folderName) {
+        if (!rawPath) return null;
+        // Nếu rawPath đã chứa http hoặc https thì giữ nguyên (cho trường hợp ảnh online)
+        if (rawPath.startsWith('http')) return rawPath;
+        
+        let filename = rawPath.split('/').pop().split('\\').pop();
+        return '/media/' + folderName + '/' + filename;
+    }
+
+    // --- 2. HÀM TẠO HTML ---
+    // Hàm này chỉ hiển thị ảnh thumb đầu tiên
+    function createGalleryHtml(galleryObjects, index, isPopup) {
+        if (!galleryObjects || galleryObjects.length === 0) return '';
+
+        // Lấy src của ảnh đầu tiên trong mảng objects
+        let thumbSrc = galleryObjects[0].src;
+        let imgClass = isPopup ? 'popup-img' : 'thumb-img';
+        let wrapperClass = isPopup ? 'popup-header-img' : '';
+
+        let html = '<div class="' + wrapperClass + '" onclick="event.stopPropagation(); showGallery(' + index + ')">';
+        html += '<img src="' + thumbSrc + '" class="' + imgClass + '" onerror="this.src=\'https://via.placeholder.com/300?text=Lỗi+Ảnh\'">';
+        
+        if (!isPopup && galleryObjects.length > 1) {
+            html += '<div class="multi-tag">+' + galleryObjects.length + ' ảnh</div>';
+        }
+
+        html += '</div>';
+        return html;
+    }
+
+    async function loadStations() {
+        try {
+            const response = await fetch(API_URL);
+            const stations = await response.json();
+
+            const listings = document.getElementById('listings');
+            listings.innerHTML = '<div style="padding:15px; border-bottom:1px solid #ddd; font-weight:bold; background:#f0f0f0;">Danh sách Trạm sạc (' + stations.length + ')</div>';
+
+            stations.forEach((station, index) => {
+                
+                // 1. Xử lý Gallery: TẠO OBJECT { src: ... }
+                let galleryObjects = [];
+
+                // Xử lý ảnh chính
+                let rawThumb = station.image_url || station.image;
+                let processedThumb = forceImageUrl(rawThumb, 'station_images');
+                if (processedThumb) {
+                    galleryObjects.push({ 
+                        src: processedThumb, 
+                        title: station.name + " (Ảnh chính)" 
+                    });
+                }
+
+                // Xử lý ảnh phụ
+                if (station.extra_images && station.extra_images.length > 0) {
+                    station.extra_images.forEach((img, i) => {
+                        let rawSlide = img.image_url || img.image;
+                        let processedSlide = forceImageUrl(rawSlide, 'station_extra_images');
+                        if (processedSlide) {
+                            galleryObjects.push({ 
+                                src: processedSlide, 
+                                title: station.name + " (Ảnh phụ " + (i+1) + ")" 
+                            });
+                        }
+                    });
+                }
+                
+                // Fallback nếu không có ảnh nào
+                if (galleryObjects.length === 0) {
+                    galleryObjects.push({ 
+                        src: 'https://via.placeholder.com/150?text=No+Image', 
+                        title: 'Không có ảnh' 
+                    });
+                }
+
+                // 2. LƯU VÀO BIẾN TOÀN CỤC
+                window.stationGalleries[index] = galleryObjects;
+
+                // 3. Tạo HTML hiển thị
+                let sidebarGallery = createGalleryHtml(galleryObjects, index, false);
+                let popupGallery = createGalleryHtml(galleryObjects, index, true);
+
+                // --- MARKER & POPUP ---
+                const marker = new mapboxgl.Marker({ color: station.status === 'Available' ? '#00bb00' : '#ff9900' })
+                    .setLngLat([station.lng, station.lat])
+                    .addTo(map);
+
+                let popupContent = 
+                    '<div class="popup-info">' +
+                        popupGallery + 
+                        '<h3>' + station.name + '</h3>' +
+                        '<p>' + station.address + '</p>' +
+                        '<p>Trạng thái: <b>' + station.status + '</b></p>' +
+                        '<button onclick="getRoute(' + station.lng + ', ' + station.lat + ')" class="btn-direct">🚗 Chỉ đường</button>' +
+                    '</div>';
+                
+                marker.setPopup(new mapboxgl.Popup({ offset: 25 }).setHTML(popupContent));
+
+                // --- SIDEBAR ---
+                const item = document.createElement('div');
+                item.className = 'listing-item';
+                
+                item.innerHTML = 
+                    '<div class="thumb-box" onclick="event.stopPropagation();">' +
+                        sidebarGallery +
+                    '</div>' +
+                    '<div class="listing-content">' +
+                        '<h3>' + station.name + '</h3>' +
+                        '<p>' + station.address + '</p>' +
+                        '<p><small>● ' + station.status + '</small></p>' +
+                    '</div>';
+
+                item.querySelector('.listing-content').addEventListener('click', () => {
+                    map.flyTo({ center: [station.lng, station.lat], zoom: 16 });
+                    marker.togglePopup();
+                    if(window.innerWidth < 768) document.getElementById('map').scrollIntoView({behavior: "smooth"});
+                });
+
+                listings.appendChild(item);
+            });
+
+        } catch (e) {
+            console.error("Lỗi tải API:", e);
+            document.getElementById('listings').innerHTML = '<div style="padding:20px; color:red;">Lỗi kết nối server.</div>';
+        }
+    }
+
+    map.on('load', loadStations);
+</script>
+</body>
+</html>

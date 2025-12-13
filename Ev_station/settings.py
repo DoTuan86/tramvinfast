@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 from pathlib import Path
+import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -23,9 +24,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = 'django-insecure-yn0pj%higk!+m0l2r*7i56$-km%b6-f^6f51-v)*p2ldippy1n'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = False
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*']
 
 
 # Application definition
@@ -108,9 +109,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'vi'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 USE_I18N = True
 
@@ -120,7 +121,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
-STATIC_URL = 'static/'
+#STATIC_URL = 'static/'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -128,3 +129,19 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Thêm cấu hình CORS (cho phép tất cả các tên miền gọi API - tốt cho development)
 CORS_ALLOW_ALL_ORIGINS = True
+# URL để truy cập ảnh trên trình duyệt
+# URL để truy cập
+STATIC_URL = '/static/'
+MEDIA_URL = '/media/'
+
+# Đường dẫn thư mục thật trên ổ cứng
+# BASE_DIR là thư mục chứa manage.py, PythonAnywhere thường đã định nghĩa ở trên
+STATIC_ROOT = os.path.join(BASE_DIR, 'static')
+MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+# --- CẤU HÌNH QUAN TRỌNG CHO PYTHONANYWHERE ---
+# Giúp Django biết nó đang chạy trên HTTPS để tạo link ảnh đúng
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Đảm bảo SESSION và CSRF cũng bảo mật
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
